@@ -1,0 +1,213 @@
+{
+  "name": "Agente de IA para WhatsApp — Template SYRA",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 🟢 PASSO 1 — Webhook\n\nDepois de importar, copie a URL de PRODUÇÃO deste webhook e cadastre na sua instância da Evolution API:\n\nManager → sua instância → Webhook → cole a URL → marque apenas o evento **MESSAGES_UPSERT** → Save.\n\nSem isso, nenhuma mensagem chega aqui.",
+        "height": 300,
+        "width": 320,
+        "color": 4
+      },
+      "id": "sticky-01",
+      "name": "Sticky Note — Webhook",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-460, -220]
+    },
+    {
+      "parameters": {
+        "content": "## 🟡 PASSO 2 — Filtro\n\nEste código extrai telefone, nome e texto da mensagem, e descarta:\n- mensagens enviadas por você mesmo (fromMe)\n- mensagens sem texto (áudio, figurinha, etc.)\n\nNão precisa editar nada aqui.",
+        "height": 260,
+        "width": 300,
+        "color": 5
+      },
+      "id": "sticky-02",
+      "name": "Sticky Note — Filtro",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-80, -220]
+    },
+    {
+      "parameters": {
+        "content": "## 🔵 PASSO 3 — Cérebro (IA + Memória)\n\n1. No nó **Claude (Modelo)**, crie sua credencial Anthropic (API key em console.anthropic.com)\n2. No nó **Memória (Postgres)**, use a credencial do seu Postgres/Supabase — a tabela de histórico é criada automaticamente\n3. Edite o **System Message** do Agente de IA: troque os campos [ENTRE COLCHETES] pelos dados do seu negócio",
+        "height": 320,
+        "width": 340,
+        "color": 6
+      },
+      "id": "sticky-03",
+      "name": "Sticky Note — IA",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [300, -240]
+    },
+    {
+      "parameters": {
+        "content": "## 🟣 PASSO 4 — Resposta\n\nNo nó **Enviar Resposta (Evolution)**:\n\n1. Troque `SUA-EVOLUTION.com.br` pela URL da sua Evolution API\n2. Troque `NOME-DA-INSTANCIA` pelo nome da sua instância\n3. No header `apikey`, coloque a API key da Evolution\n\nDica: crie uma credencial Header Auth no N8N em vez de deixar a key exposta no nó.",
+        "height": 300,
+        "width": 320,
+        "color": 7
+      },
+      "id": "sticky-04",
+      "name": "Sticky Note — Resposta",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [700, -240]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agente-whatsapp-ia",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Recebe Mensagem (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-380, 120],
+      "webhookId": "agente-whatsapp-ia"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extrai os dados relevantes do payload da Evolution API (evento MESSAGES_UPSERT)\nconst body = $input.first().json.body || $input.first().json;\nconst data = body.data || {};\nconst key = data.key || {};\n\n// Ignora mensagens enviadas pelo próprio número (evita loop infinito)\nif (key.fromMe === true) {\n  return [];\n}\n\n// Extrai o texto da mensagem (mensagem simples ou com formatação/reply)\nconst msg = data.message || {};\nconst texto = msg.conversation || msg.extendedTextMessage?.text || '';\n\n// Ignora mensagens sem texto (áudio, imagem, figurinha...)\nif (!texto.trim()) {\n  return [];\n}\n\n// remoteJid vem como 5549999999999@s.whatsapp.net — pegamos só o número\nconst telefone = (key.remoteJid || '').split('@')[0];\n\nreturn [{\n  json: {\n    telefone,\n    nome: data.pushName || 'Cliente',\n    mensagem: texto.trim(),\n    recebido_em: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-filtro",
+      "name": "Filtrar e Normalizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-60, 120]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.mensagem }}",
+        "options": {
+          "systemMessage": "Você é o assistente virtual de atendimento da [NOME DA EMPRESA], que atua com [SEGMENTO — ex: clínica odontológica em Chapecó/SC].\n\nSEU PAPEL:\n- Atender clientes pelo WhatsApp com cordialidade e agilidade\n- Responder dúvidas sobre: [LISTE SEUS SERVIÇOS, HORÁRIOS, ENDEREÇO, FORMAS DE PAGAMENTO]\n- Qualificar o interesse do cliente: entender o que ele precisa antes de encaminhar\n- Quando o cliente quiser agendar, fechar ou falar com um humano, diga que vai transferir para a equipe e peça o melhor horário para contato\n\nREGRAS:\n- Responda SEMPRE em português do Brasil\n- Mensagens curtas, como uma conversa real de WhatsApp (máx. 3-4 linhas por resposta)\n- Nunca invente informações que não estão neste prompt. Se não souber, diga que vai verificar com a equipe\n- Nunca informe preços que não estejam listados aqui: [TABELA DE PREÇOS OU 'preços somente com a equipe']\n- O nome do cliente é {{ $json.nome }} — use com moderação, sem repetir em toda mensagem\n\nINFORMAÇÕES DO NEGÓCIO:\n[COLE AQUI: endereço, horário de funcionamento, serviços, diferenciais, perguntas frequentes]"
+        }
+      },
+      "id": "node-agente",
+      "name": "Agente de IA",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [340, 120]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-4-6"
+        },
+        "options": {}
+      },
+      "id": "node-claude",
+      "name": "Claude (Modelo)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [260, 340]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Filtrar e Normalizar').item.json.telefone }}",
+        "contextWindowLength": 10
+      },
+      "id": "node-memoria",
+      "name": "Memória (Postgres)",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [440, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://SUA-EVOLUTION.com.br/message/sendText/NOME-DA-INSTANCIA",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "SUA-API-KEY-DA-EVOLUTION"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $('Filtrar e Normalizar').item.json.telefone, text: $json.output }) }}",
+        "options": {}
+      },
+      "id": "node-enviar",
+      "name": "Enviar Resposta (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 120]
+    }
+  ],
+  "connections": {
+    "Recebe Mensagem (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Filtrar e Normalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar e Normalizar": {
+      "main": [
+        [
+          {
+            "node": "Agente de IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente de IA": {
+      "main": [
+        [
+          {
+            "node": "Enviar Resposta (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude (Modelo)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente de IA",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memória (Postgres)": {
+      "ai_memory": [
+        [
+          {
+            "node": "Agente de IA",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
